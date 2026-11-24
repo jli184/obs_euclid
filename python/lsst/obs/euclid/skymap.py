@@ -14,7 +14,7 @@ from lsst.obs.euclid import euclid_constants
 logger = getLogger("euclid_skymap")
 
 
-def build_euclid_q1_skymap_config_from_tiles(
+def build_euclid_skymap_config_from_tiles(
     filelist: list[Path],
     hdu: int,
 ):

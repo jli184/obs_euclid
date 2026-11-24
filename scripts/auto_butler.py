@@ -40,7 +40,7 @@ from lsst.obs.euclid import converters
 from lsst.obs.euclid.define_datasets import register_dataset_types
 from lsst.obs.euclid.instrument import EuclidInstrument
 from lsst.obs.euclid.skymap import (
-    build_euclid_q1_skymap_config_from_tiles,
+    build_euclid_skymap_config_from_tiles,
     read_skymap_from_butler,
 )
 
@@ -171,7 +171,7 @@ def build_euclid_skymap(
     glob_pattern = GLOB_PATTERN_LOOKUP[tracts_from_dataset]
 
     ##=== Build config from file
-    skymap_config: DiscreteSkyMapConfig = build_euclid_q1_skymap_config_from_tiles(
+    skymap_config: DiscreteSkyMapConfig = build_euclid_skymap_config_from_tiles(
         dataset_filelist, hdu
     )
 
@@ -180,7 +180,7 @@ def build_euclid_skymap(
     tstr = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     skymap_comments = (
         f"# DiscreteSkyMap of {len(skymap_config.raList)} tracts.\n"
-        f"# Tracts are defined per-tile from all tiles in Euclid Q1\n"
+        f"# Tracts are defined per-tile from all tiles in Euclid\n"
         f"#     from all (unique) tiles from files {glob_pattern}.\n"
         f"# Generated at {tstr}UT\n\n"
     )
@@ -247,7 +247,7 @@ def initialize_butler(
     ##===== Register new DatasetTypes and their Formatters
     register_dataset_types(butler)  # Add the info for the coadds.
 
-    ###===== Register the "main" run ('Euclid/Q1')
+    ###===== Register the "main" run 
     butler.collections.register(euclid_constants.EUCLID_COLLECTION_NAME, CollectionType.CHAINED)
 
 
@@ -487,7 +487,6 @@ if __name__ == "__main__":
     logging_setup()
 
     FILE_DATA_PATH = os.environ.get("EUCLID_FILE_DATA_PATH", None)
-    # RAW_DATA_PATH = Path("/lustre/idac/plain/db/raw/euclid/q1")
 
     BUTLER_REPO = os.environ.get("EUCLID_BUTLER_REPO", None)
     if BUTLER_REPO is None or FILE_DATA_PATH is None:
@@ -518,7 +517,7 @@ if __name__ == "__main__":
         print(f"Provide dataset(s) with -d / --dataset from:\n    {msg}")
         sys.exit()
 
-    # skymap = read_euclid_q1_skymap(BUTLER_REPO)
+    # skymap = read_skymap_from_butler(BUTLER_REPO)
     butler = Butler(BUTLER_REPO, writeable=True)  # watch 'writeable' vs 'writable'
 
     dataset_bar_generator = tqdm.tqdm(args.dataset, position=0)

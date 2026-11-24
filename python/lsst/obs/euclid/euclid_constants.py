@@ -2,9 +2,9 @@ PIX_SCALE = 0.1
 TILE_DIM = 19200
 TRACT_RADIUS = 0.2667  # 0.4  # deg: 2 * (TILE_DIM / 2)**2 * PIX_SCALE / 3600.0
 PATCH_SIZE = 21600  # 1x1 patches  # 4800  # 4x4 patches
-EUCLID_SKYMAP_NAME = "Euclid_Q1"
-EUCLID_SKYMAP_FILENAME = "EuclidQ1SkyMap_autogen.py"
-EUCLID_COLLECTION_NAME = "Euclid/Q1"  # No trailing slash
+EUCLID_SKYMAP_NAME = "Euclid_DR1"
+EUCLID_SKYMAP_FILENAME = "Euclid_DR1_SkyMap_autogen.py"
+EUCLID_COLLECTION_NAME = "Euclid/DR1"  # No trailing slash
 
 EUCLID_BGMOD_DATASET_TYPE_NAME = "euclidBgMod"
 EUCLID_BGMOD_COLLECTION_NAME = f"{EUCLID_COLLECTION_NAME}/bgmod"
