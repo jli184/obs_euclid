@@ -40,7 +40,7 @@ from lsst.obs.euclid import converters
 from lsst.obs.euclid.define_datasets import register_dataset_types
 from lsst.obs.euclid.instrument import EuclidInstrument
 from lsst.obs.euclid.skymap import (
-    build_euclid_q1_skymap_config_from_tiles,
+    build_euclid_skymap_config_from_tiles,
     read_skymap_from_butler,
 )
 
@@ -56,7 +56,8 @@ MANIFEST_TABLES_PATH = Path(__file__).parent.parent / "ingest_manifests"
 # should get <top-level obs_euclid>/ingest_manifests
 
 DATASET_PARENT_PATH_LOOKUP = {
-    "catalog-psf": "MER",
+    "catalog-psf-table": "MER",
+    "catalog-psf-image": "MER",
     "coadd": "MER",
     "grid-psf": "MER",
     "bgmod": "MER",
@@ -70,7 +71,8 @@ DATASET_PARENT_PATH_LOOKUP = {
 # or  EUC_MER_CATALOG-PSF-VIS_TILE102020531...
 # or  EUC_MER_CATALOG-PSF-DES-G_TILE102020531...
 GLOB_PATTERN_LOOKUP = {
-    "catalog-psf": "EUC_MER_CATALOG-PSF-*.fits",  # one *: for both bpass AND tile_id
+    "catalog-psf-table": "EUC_MER_CATALOG-PSF-*.fits",  # same for catalog-psf-image and catalog-psf-table
+    "catalog-psf-image": "EUC_MER_CATALOG-PSF-*.fits",
     "coadd": "EUC_MER_BGSUB-MOSAIC-*.fits",
     "grid-psf": "EUC_MER_GRID-PSF-*.fits",
     "bgmod": "EUC_MER_BGMOD-*.fits",
@@ -84,28 +86,31 @@ GLOB_PATTERN_LOOKUP = {
 # grid-psf: '\-': capture literal '-' in eg. NIR-Y
 BANDPASS_REGEX_LOOKUP = {
     "grid-psf": r"EUC_MER_GRID-PSF-([A-Z\-]*)_TILE.*",
-    "catalog-psf": r"EUC_MER_CATALOG-PSF-([A-Z\-]*)_TILE.*"
+    "catalog-psf-table": r"EUC_MER_CATALOG-PSF-([A-Z\-]*)_TILE.*",
+    "catalog-psf-image": r"EUC_MER_CATALOG-PSF-([A-Z\-]*)_TILE.*"
 }
 
 # The relevant header is different for some datasets
 HDU_LOOKUP = {
-    **{dataset: 0 for dataset in ["coadd", "bgmod", "rms", "flag", "segmap"]},
-    **{dataset: 1 for dataset in ["grid-psf", "catalog-psf"]},
+    **{dataset: 0 for dataset in ["coadd", "bgmod", "rms", "flag", "segmap", ]},
+    **{dataset: 1 for dataset in ["grid-psf", "catalog-psf-image"]},
+    **{dataset: 2 for dataset in ["catalog-psf-table"]},
 }
 
-HAS_CAMERA_SUBDIRS = ("catalog-psf", "coadd", "grid-psf", "bgmod", "rms", "flag")
+HAS_CAMERA_SUBDIRS = ("catalog-psf-table", "catalog-psf-image", "coadd", "grid-psf", "bgmod", "rms", "flag")
 # "segmap" does NOT have subdirs.
 
 PHYSICAL_FILTER_TO_BAND = {"VIS": "VIS", "NIR_Y": "Y", "NIR_J": "J", "NIR_H": "H"}
 
 PUT_CONVERTER_LOOKUP = {
     "segmap": converters.segmap_converter,
-    "catalog-psf": converters.catalog_psf_converter,
+    "catalog-psf-table": converters.catalog_psf_converter,
 }
 
 dataset_type_lookup = {
     "bgmod": euclid_constants.EUCLID_BGMOD_DATASET_TYPE_NAME,
-    "catalog-psf": euclid_constants.EUCLID_CATALOGPSF_DATASET_TYPE_NAME,
+    "catalog-psf-image": euclid_constants.EUCLID_CATALOGPSFIMAGE_DATASET_TYPE_NAME,
+    "catalog-psf-table": euclid_constants.EUCLID_CATALOGPSFTABLE_DATASET_TYPE_NAME,
     "coadd": euclid_constants.EUCLID_COADD_DATASET_TYPE_NAME,
     "flag": euclid_constants.EUCLID_FLAGMAP_DATASET_TYPE_NAME,
     "grid-psf": euclid_constants.EUCLID_GRIDPSF_DATASET_TYPE_NAME,
@@ -117,7 +122,8 @@ dataset_type_lookup = {
 ## remove: use data releases for collection name
 collection_name_lookup = {
     "bgmod": euclid_constants.EUCLID_BGMOD_COLLECTION_NAME,
-    "catalog-psf": euclid_constants.EUCLID_CATALOGPSF_DATASET_TYPE_NAME,
+    "catalog-psf-image": euclid_constants.EUCLID_CATALOGPSFIMAGE_COLLECTION_NAME,
+    "catalog-psf-table": euclid_constants.EUCLID_CATALOGPSFTABLE_COLLECTION_NAME,
     "coadd": euclid_constants.EUCLID_COADD_COLLECTION_NAME,
     "flag": euclid_constants.EUCLID_FLAGMAP_COLLECTION_NAME,
     "grid-psf": euclid_constants.EUCLID_GRIDPSF_COLLECTION_NAME,
@@ -168,7 +174,7 @@ def build_euclid_skymap(
     glob_pattern = GLOB_PATTERN_LOOKUP[tracts_from_dataset]
 
     ##=== Build config from file
-    skymap_config: DiscreteSkyMapConfig = build_euclid_q1_skymap_config_from_tiles(
+    skymap_config: DiscreteSkyMapConfig = build_euclid_skymap_config_from_tiles(
         dataset_filelist, hdu
     )
 
@@ -177,7 +183,7 @@ def build_euclid_skymap(
     tstr = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     skymap_comments = (
         f"# DiscreteSkyMap of {len(skymap_config.raList)} tracts.\n"
-        f"# Tracts are defined per-tile from all tiles in Euclid Q1\n"
+        f"# Tracts are defined per-tile from all tiles in Euclid\n"
         f"#     from all (unique) tiles from files {glob_pattern}.\n"
         f"# Generated at {tstr}UT\n\n"
     )
@@ -274,12 +280,15 @@ def extract_patch_data_from_fits_file(
             physical_filter = header["FILTER"]
             band = PHYSICAL_FILTER_TO_BAND[physical_filter]
         else:
-            band = regex_band or None
+            if regex_band is not None:
+                band = PHYSICAL_FILTER_TO_BAND[regex_band.replace('-','_')]
+            else:
+                band = None
 
-    center_coord = im_wcs.pixel_to_world(*center_pix)
-    center_point = SpherePoint(
-        center_coord.ra.deg * degrees, center_coord.dec.deg * degrees
-    )
+    #center_coord = im_wcs.pixel_to_world(*center_pix)
+    #center_point = SpherePoint(
+    #    center_coord.ra.deg * degrees, center_coord.dec.deg * degrees
+    #)
 
     tract: TractInfo = skymap.findTract(center_point)
     # patch: PatchInfo = tract.findPatch(center_point)
@@ -347,7 +356,7 @@ def ingest_dataset(
     bandpass_regex = BANDPASS_REGEX_LOOKUP.get(dataset, None)
 
     converter = PUT_CONVERTER_LOOKUP.get(dataset, None)  
-    if converter is not None:
+    if dataset == "segmap" or dataset == "catalog-psf-table":
         logger.info(f"use {converter.__name__} to convert for butler PUT")
     else:
         logger.info("use symlink with Butler INGEST")
@@ -381,23 +390,35 @@ def ingest_dataset(
         tract_group.sort("patch")  # So that patch 0 is written first.
 
         if converter is not None:
-            row0, remaining_rows = tract_group[0], tract_group[1:]
 
-            dataset_ref = _make_dataset_ref(
-                row0, dataset, dataset_type_obj, collection_name, butler
-            )
-            # Physically write the first patch to disk in `NumpyArray`.
-            physical_uri = _write_physical_dataset(
-                row0["filepath"], dataset_ref, butler, converter
-            )
-            # Symlink the rest.
-            # for row in tqdm.tqdm(
-            #     remaining_rows, position=2, desc="patches", leave=False
-            # ):
-            #     dataset_ref = _make_dataset_ref(
-            #         row, dataset, dataset_type_obj, collection_name, butler
-            #     )
-            #     _symlink_dataset(physical_uri, dataset_ref, butler)
+            for row in tqdm.tqdm(
+                tract_group, position=2, desc="tract files", leave=False
+            ):
+                dataset_ref = _make_dataset_ref(
+                row, dataset, dataset_type_obj, collection_name, butler
+                )
+                # Physically write the first patch to disk in `NumpyArray`.
+                physical_uri = _write_physical_dataset(
+                row["filepath"], dataset_ref, butler, converter
+               )
+
+#            row0, remaining_rows = tract_group[0], tract_group[1:]
+#
+#            dataset_ref = _make_dataset_ref(
+#                row0, dataset, dataset_type_obj, collection_name, butler
+#            )
+#            # Physically write the first patch to disk in `NumpyArray`.
+#            physical_uri = _write_physical_dataset(
+#                row0["filepath"], dataset_ref, butler, converter
+#            )
+            
+#            for row in tqdm.tqdm(
+#                remaining_rows, position=2, desc="patches", leave=False
+#            ):
+#                dataset_ref = _make_dataset_ref(
+#                    row, dataset, dataset_type_obj, collection_name, butler
+#                )
+#                _symlink_dataset(physical_uri, dataset_ref, butler)
 
         else:
             for row in tqdm.tqdm(
@@ -410,6 +431,7 @@ def ingest_dataset(
 
 
 def _standardize_data_coord(row, dataset: str, butler: Butler):
+    print(dataset)
     data_coord = dict(skymap=row["skymap"], tract=row["tract"], patch=row["patch"])
     if dataset != "segmap":
         data_coord["band"] = row["band"]
@@ -468,7 +490,6 @@ if __name__ == "__main__":
     logging_setup()
 
     FILE_DATA_PATH = os.environ.get("EUCLID_FILE_DATA_PATH", None)
-    # RAW_DATA_PATH = Path("/lustre/idac/plain/db/raw/euclid/q1")
 
     BUTLER_REPO = os.environ.get("EUCLID_BUTLER_REPO", None)
     if BUTLER_REPO is None or FILE_DATA_PATH is None:
@@ -503,7 +524,7 @@ if __name__ == "__main__":
         print(f"Provide dataset(s) with -d / --dataset from:\n    {msg}")
         sys.exit()
 
-    # skymap = read_euclid_q1_skymap(BUTLER_REPO)
+    # skymap = read_skymap_from_butler(BUTLER_REPO)
     butler = Butler(BUTLER_REPO, writeable=True)  # watch 'writeable' vs 'writable'
 
     ###===== Register the "main" run 

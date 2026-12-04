@@ -7,7 +7,10 @@ from astropy.table import Table
 
 
 def catalog_psf_converter(filepath: Path):
-    return Table.read(filepath)
+    t = Table.read(filepath)
+    t["x"].description = "1-based (FITS) pixel"
+    t["y"].description = "1-based (FITS) pixel"
+    return t
 
 def segmap_converter(filepath: Path):
     with fits.open(filepath) as f:
