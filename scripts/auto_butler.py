@@ -50,6 +50,7 @@ logger = logging.getLogger("auto_butler")
 
 ALLOWED_DATASETS = ("catalog-psf", "coadd", "grid-psf", "bgmod", "rms", "flag", "segmap")
 ALLOWED_CAMERA_SUBDIRS = ("DECAM", "NISP", "VIS")
+ALLOWED_DATA_RELEASES = ("Q1", "DR1_R1", "DR1_R2")  # Example data releases, adjust as needed
 
 MANIFEST_TABLES_PATH = Path(__file__).parent.parent / "ingest_manifests" 
 # should get <top-level obs_euclid>/ingest_manifests
@@ -102,7 +103,6 @@ PUT_CONVERTER_LOOKUP = {
     "catalog-psf": converters.catalog_psf_converter,
 }
 
-
 dataset_type_lookup = {
     "bgmod": euclid_constants.EUCLID_BGMOD_DATASET_TYPE_NAME,
     "catalog-psf": euclid_constants.EUCLID_CATALOGPSF_DATASET_TYPE_NAME,
@@ -113,6 +113,8 @@ dataset_type_lookup = {
     "segmap": euclid_constants.EUCLID_SEGMAP_DATASET_TYPE_NAME,
 }
 
+''' 
+## remove: use data releases for collection name
 collection_name_lookup = {
     "bgmod": euclid_constants.EUCLID_BGMOD_COLLECTION_NAME,
     "catalog-psf": euclid_constants.EUCLID_CATALOGPSF_DATASET_TYPE_NAME,
@@ -122,6 +124,7 @@ collection_name_lookup = {
     "rms": euclid_constants.EUCLID_RMSMAP_COLLECTION_NAME,
     "segmap": euclid_constants.EUCLID_SEGMAP_COLLECTION_NAME,
 }
+'''
 
 
 ###===== define functions here =====###
@@ -170,7 +173,7 @@ def build_euclid_skymap(
     )
 
     ##=== Write the config for inspection later
-    skymap_config_path = repo_path / euclid_constants.EUCLID_SKYMAP_FILENAME
+    skymap_config_path = repo_path / EUCLID_SKYMAP_FILENAME
     tstr = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     skymap_comments = (
         f"# DiscreteSkyMap of {len(skymap_config.raList)} tracts.\n"
@@ -202,7 +205,7 @@ def initialize_butler(
 
     ##===== Get the skymap (either read existing, or build new)
     if read_skymap_config:
-        skymap_path = repo_path / euclid_constants.EUCLID_SKYMAP_FILENAME
+        skymap_path = repo_path / EUCLID_SKYMAP_FILENAME
         skymap = DiscreteSkyMap(skymap_path)
     else:
         skymap = build_euclid_skymap(
@@ -233,17 +236,13 @@ def initialize_butler(
 
     # Watch below for 'writable' vs 'writeable' (extra 'e')
     butler = Butler.from_config(repo_path, writeable=True)  # classmethod preferred.
-    skymap.register(euclid_constants.EUCLID_SKYMAP_NAME, butler)
+    skymap.register(EUCLID_SKYMAP_NAME, butler)
 
     ###===== Register the euclid instrument - points to new 'ExposureL' StorageClass.
     EuclidInstrument().register(butler.registry)
 
     ##===== Register new DatasetTypes and their Formatters
     register_dataset_types(butler)  # Add the info for the coadds.
-
-    ###===== Register the "main" run ('Euclid/Q1')
-    butler.collections.register(euclid_constants.EUCLID_COLLECTION_NAME, CollectionType.CHAINED)
-
 
 def extract_patch_data_from_fits_file(
     filepath: Path, skymap: DiscreteSkyMap, hdu: int, bandpass_regex: str = None
@@ -266,8 +265,9 @@ def extract_patch_data_from_fits_file(
     with fits.open(filepath) as f:
         header = f[hdu].header
         im_wcs = WCS(header)
-        im_shape = [header.get("NAXIS1"), header.get("NAXIS2")]
         center_pix = (header.get("NAXIS1") // 2, header.get("NAXIS2") // 2)
+        data_release = header.get("DATASETR", None)
+        processing_plan = header.get("PPLANID", None)
 
         band = None
         if "FILTER" in header.keys():
@@ -288,11 +288,13 @@ def extract_patch_data_from_fits_file(
     file_data = []
     for ii, patch in enumerate(tract):
         patch_data = dict(
-            skymap=euclid_constants.EUCLID_SKYMAP_NAME,
+            skymap=EUCLID_SKYMAP_NAME,
             tract=tract.getId(),
             patch=patch.getSequentialIndex(),
             band=band,
             filepath=filepath,
+            data_release=data_release,
+            processing_plan=processing_plan
         )
         file_data.append(patch_data)
 
@@ -302,35 +304,40 @@ def ingest_dataset(
     dataset: str, 
     butler: Butler, 
     euclid_data_base_path: Path, 
+    collection_name: str,  
     cameras=("VIS", "NISP"), # Maybe in the future we want to use DECAM too?
 ):
 
     dataset_filelist = collect_files(dataset, euclid_data_base_path, cameras=cameras)
     hdu = HDU_LOOKUP[dataset]
     dataset_type = dataset_type_lookup[dataset]
-    collection_name = collection_name_lookup[dataset]
+    #collection_name = collection_name_lookup[dataset]
 
     # Register dataset in a run HERE
     # butler "ingest" calls seem to auto-register collections, but "put" do not.
+    '''
     logger.info(f"register new RUN collection: {collection_name}")
     butler.collections.register(
         collection_name, CollectionType.RUN
     )  # idempotent operation anyway.
-
+    '''
     # Get the existing chain, append this new name, set the updated chain
-    chained_run_name = euclid_constants.EUCLID_COLLECTION_NAME
+    '''
+    chained_run_name = EUCLID_COLLECTION_NAME
     existing_chain = list(butler.registry.getCollectionChain(chained_run_name))
     logger.info(f"update existing run chain:\n    {existing_chain}")
-
+    '''
+    '''
     butler.registry.setCollectionChain(
         chained_run_name, existing_chain + [collection_name]
     )
     new_chain = list(butler.registry.getCollectionChain(chained_run_name))
+    
     logger.info(f"new chain:\n    {new_chain}")
-
+    '''
     skymap = butler.get(
         "skyMap",
-        dataId={"skymap": euclid_constants.EUCLID_SKYMAP_NAME},
+        dataId={"skymap": EUCLID_SKYMAP_NAME},
         collections="skymaps",
     )
 
@@ -363,7 +370,10 @@ def ingest_dataset(
     manifest_table_filepath = MANIFEST_TABLES_PATH / f"{dataset}_manifest.csv"
     manifest_table.write(manifest_table_filepath, overwrite=True)
 
-    #manifest_table = manifest_table[manifest_table["tract"] == 202]
+    ## filter for data release
+    print(f"unique data releases versions in manifest: {np.unique(manifest_table['data_release'])}")
+    print(f"filtering for data release: {args.data_releases}")
+    manifest_table = manifest_table[manifest_table["data_release"] == args.data_releases]
 
     dataset_type_obj = butler.registry.getDatasetType(dataset_type)
     tract_grouped = manifest_table.group_by("tract")
@@ -450,10 +460,9 @@ def logging_setup(log_dir: Path = None, filename: str = "out.log"):
 if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument("-i", "--init", action="store_true", default=False)
-    parser.add_argument(
-        "-d", "--dataset", default=None, choices=ALLOWED_DATASETS, nargs="+"
-    )
+    parser.add_argument("-d", "--dataset", default=None, choices=ALLOWED_DATASETS, nargs="+")
     parser.add_argument("-c", "--cameras", choices=ALLOWED_CAMERA_SUBDIRS)
+    parser.add_argument("-v", "--data-releases", choices=ALLOWED_DATA_RELEASES, default=None)
     args = parser.parse_args()
 
     logging_setup()
@@ -471,6 +480,10 @@ if __name__ == "__main__":
         sys.exit()
 
     FILE_DATA_PATH = Path(FILE_DATA_PATH)
+
+    EUCLID_SKYMAP_NAME = "Euclid_DR1"
+    EUCLID_SKYMAP_FILENAME = "Euclid_DR1_SkyMap_autogen.py"
+
     BUTLER_REPO = Path(BUTLER_REPO)
     if args.init:
         BUTLER_REPO.mkdir(exist_ok=True)
@@ -493,7 +506,11 @@ if __name__ == "__main__":
     # skymap = read_euclid_q1_skymap(BUTLER_REPO)
     butler = Butler(BUTLER_REPO, writeable=True)  # watch 'writeable' vs 'writable'
 
+    ###===== Register the "main" run 
+    EUCLID_COLLECTION_NAME = "Euclid/"+args.data_releases  # No trailing slash
+    butler.collections.register(EUCLID_COLLECTION_NAME, CollectionType.RUN)
+
     dataset_bar_generator = tqdm.tqdm(args.dataset, position=0)
     for dataset in dataset_bar_generator:
         dataset_bar_generator.set_description(f"dataset='{dataset}'")
-        ingest_dataset(dataset, butler, FILE_DATA_PATH)
+        ingest_dataset(dataset, butler, FILE_DATA_PATH, EUCLID_COLLECTION_NAME)
